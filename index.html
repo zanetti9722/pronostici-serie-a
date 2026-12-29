@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Pronostici Serie A</title>
+<title>Pronostici Calcio</title>
 <style>
 :root{color-scheme:light;--bg:#eef3fb;--card:#fff;--ink:#0d1b3d;--mute:#56627f;--blue:#1746d1;--draw:#aab4cc;--away:#e0357a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0);padding-bottom:env(safe-area-inset-bottom,0)}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0a1330;--card:#152048;--ink:#eef2ff;--mute:#a7b2d4;--blue:#6e93ff;--draw:#59648a;--away:#ff6aa4}}
@@ -19,11 +19,13 @@ table{width:100%;border-collapse:collapse;background:var(--card);border-radius:1
 td{padding:10px;text-align:center}td:nth-child(2){color:var(--mute);font-size:.85rem}
 .bar{display:flex;height:22px;border-radius:11px;overflow:hidden;margin:16px 0}
 .pct{display:flex;justify-content:space-between;text-align:center}.pct b{display:block;font-size:2rem}
+select{font:inherit;width:100%;padding:12px;margin:12px 0 4px;border:0;border-radius:10px;background:var(--card);color:var(--ink)}
 </style>
 </head>
 <body>
 <main>
-<h1>Pronostici Serie A</h1>
+<h1>Pronostici Calcio</h1>
+<select id="lega" aria-label="Campionato"><option value="SA">Serie A</option><option value="PL">Premier League</option><option value="PD">Liga spagnola</option><option value="FL1">Ligue 1</option><option value="BL1">Bundesliga</option></select>
 <p id="info">Carico i dati…</p>
 <div id="app"></div>
 <p><small>Stime, non certezze. Football data provided by the Football-Data.org API</small></p>
@@ -81,13 +83,23 @@ app.onclick=e=>{
   if(b.dataset.m){sel=prossime[b.dataset.m];tab="c"}else if(b.dataset.t)tab=b.dataset.t;else sel=null;
   draw();
 };
-fetch(URL_DATI,{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
-  const ord=(p,q)=>p.d.localeCompare(q.d), fatta=m=>m.s=="FINISHED"&&m.fh!=null;
+const menu=document.getElementById("lega");
+let dati=null;
+const ord=(p,q)=>p.d.localeCompare(q.d), fatta=m=>m.s=="FINISHED"&&m.fh!=null;
+function carica(){
+  if(!dati)return;
+  const j=dati[menu.value]||{partite:[],vecchie:[]};
   giocate=j.partite.filter(fatta).sort(ord);
-  vecchie=j.vecchie.sort(ord);
+  vecchie=j.vecchie.slice().sort(ord);
   prossime=j.partite.filter(m=>["SCHEDULED","TIMED"].includes(m.s)).sort(ord).slice(0,10);
+  sel=null;draw();
+  if(!j.partite.length)app.innerHTML="<p>Dati di questo campionato non ancora scaricati.</p>";
+}
+menu.onchange=carica;
+fetch(URL_DATI,{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
+  dati=j.leghe||{SA:j};
   info.textContent="Dati aggiornati il "+new Date(j.aggiornato).toLocaleString("it-IT");
-  draw();
+  carica();
 }).catch(()=>info.textContent="Dati non disponibili, riprova più tardi.");
 </script>
 </body>
