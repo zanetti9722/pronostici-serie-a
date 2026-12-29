@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Pronostici Serie A</title>
-<meta name="claude:search" content="Prototipo di app per pronostici di calcio di Serie A con dati di esempio. Si sceglie una partita, si confrontano le statistiche delle squadre e si vedono le percentuali di vittoria, pareggio e sconfitta.">
 <style>
 :root{color-scheme:light;--bg:#eef3fb;--card:#fff;--ink:#0d1b3d;--mute:#56627f;--blue:#1746d1;--draw:#aab4cc;--away:#e0357a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0);padding-bottom:env(safe-area-inset-bottom,0)}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0a1330;--card:#152048;--ink:#eef2ff;--mute:#a7b2d4;--blue:#6e93ff;--draw:#59648a;--away:#ff6aa4}}
@@ -25,63 +24,71 @@ td{padding:10px;text-align:center}td:nth-child(2){color:var(--mute);font-size:.8
 <body>
 <main>
 <h1>Pronostici Serie A</h1>
-<p>Prototipo con dati di esempio, non reali.</p>
+<p id="info">Carico i dati…</p>
 <div id="app"></div>
+<p><small>Stime, non certezze. Football data provided by the Football-Data.org API</small></p>
 </main>
 <script>
-// [punti, gol fatti, gol subiti, partite, forma]
-const T={Inter:[38,36,14,16,"V V N V V"],Napoli:[35,27,13,16,"V N V P V"],Milan:[33,26,14,16,"N V V N P"],Juventus:[29,23,15,16,"P V N V N"],Roma:[31,24,12,16,"V P V V N"],Atalanta:[24,22,19,16,"N P V N V"],Lazio:[22,19,18,16,"P N V P N"],Fiorentina:[18,17,23,16,"P P N V P"]};
-const M=[["Inter","Lazio"],["Napoli","Juventus"],["Fiorentina","Milan"],["Roma","Atalanta"]];
-// medie di esempio: [angoli in casa, angoli in trasferta, cartellini a partita]
-const C={Inter:[6.8,5.4,1.8],Napoli:[6.1,4.9,1.9],Milan:[5.7,4.8,2.3],Juventus:[5.5,4.4,2.0],Roma:[5.6,4.2,2.5],Atalanta:[5.9,5.0,2.1],Lazio:[5.0,4.1,2.6],Fiorentina:[4.9,3.8,2.4]};
-const app=document.getElementById("app");
-// gol segnati nel primo tempo (esempio)
-const G1={Inter:16,Napoli:11,Milan:12,Juventus:9,Roma:13,Atalanta:9,Lazio:8,Fiorentina:6};
-const media=(n,t)=>((t==1?G1[n]:T[n][1]-G1[n])/T[n][3]).toFixed(2).replace(".",",");
-// partite inventate, coerenti con la forma di esempio
-function ultime(n){
-  const avv=Object.keys(T).filter(k=>k!=n), ris={V:"2-0",N:"1-1",P:"0-1"};
-  return `<h3>${n}: ultime 5 di campionato</h3><table>`+T[n][4].split(" ").map((e,i)=>`<tr><td>${i%2?"Trasferta":"Casa"}</td><td>${avv[i]}</td><td>${ris[e]} ${e}</td></tr>`).join("")+"</table>";
+const URL_DATI="https://raw.githubusercontent.com/zanetti9722/pronostici-serie-a/main/data.json";
+const app=document.getElementById("app"), info=document.getElementById("info");
+let giocate=[],vecchie=[],prossime=[],sel=null,tab="c";
+const giorno=d=>new Date(d).toLocaleDateString("it-IT",{day:"2-digit",month:"2-digit",year:"2-digit"});
+const num=(v,n)=>n?(v/n).toFixed(2).replace(".",","):"n.d.";
+function stat(t){
+  const l=giocate.filter(m=>m.h==t||m.a==t);
+  const s={n:l.length,pt:0,gf:0,gs:0,t1:0,t2:0,nt:0,l:l.slice(-5).reverse()};
+  l.forEach(m=>{
+    const c=m.h==t,f=c?m.fh:m.fa,g=c?m.fa:m.fh,p=c?m.ph:m.pa;
+    s.gf+=f;s.gs+=g;s.pt+=f>g?3:f==g?1:0;
+    if(p!=null){s.t1+=p;s.t2+=f-p;s.nt++}
+  });
+  return s;
 }
-function diretti(h,a){
-  return "<h3>Ultimi 5 scontri diretti</h3><table>"+["2-1","0-0","1-2","3-1","1-1"].map(s=>`<tr><td>${h}</td><td>${s}</td><td>${a}</td></tr>`).join("")+"</table>";
-}
-let sel=null,tab="c";
-function prob(h,a){
-  const x=T[h],y=T[a];
-  const lh=(x[1]/x[3]+y[2]/y[3])/2*1.12, la=(y[1]/y[3]+x[2]/x[3])/2*0.89;
-  const pois=(l)=>{let p=Math.exp(-l),r=[p];for(let k=1;k<11;k++){p*=l/k;r.push(p)}return r};
-  const H=pois(lh),A=pois(la);let o=[0,0,0];
+const esito=(m,t)=>{const c=m.h==t,f=c?m.fh:m.fa,g=c?m.fa:m.fh;return f>g?"V":f==g?"N":"P"};
+const tabella=r=>"<table>"+r.map(x=>"<tr>"+x.map(c=>`<td>${c}</td>`).join("")+"</tr>").join("")+"</table>";
+const ultime=(t,s)=>`<h3>${t}: ultime 5 di campionato</h3>`+tabella(s.l.map(m=>[giorno(m.d),`${m.h} ${m.fh}-${m.fa} ${m.a}`,esito(m,t)]));
+function previsione(h,a,x,y){
+  if(!x.n||!y.n)return "<p>Non ci sono ancora abbastanza partite per una previsione.</p>";
+  const lh=(x.gf/x.n+y.gs/y.n)/2*1.12, la=(y.gf/y.n+x.gs/x.n)/2*0.89;
+  const pois=l=>{let p=Math.exp(-l),r=[p];for(let k=1;k<11;k++){p*=l/k;r.push(p)}return r};
+  const H=pois(lh),A=pois(la),o=[0,0,0];
   H.forEach((p,i)=>A.forEach((q,j)=>o[i>j?0:i==j?1:2]+=p*q));
-  const s=o[0]+o[1]+o[2];
-  const r=[Math.round(o[0]/s*100),0,Math.round(o[2]/s*100)];r[1]=100-r[0]-r[2];
-  return {r,lh,la};
+  const s=o[0]+o[1]+o[2],r=[Math.round(o[0]/s*100),0,Math.round(o[2]/s*100)];r[1]=100-r[0]-r[2];
+  const t=lh+la,e=Math.exp(-t);
+  const ou=[["1,5",e*(1+t)],["2,5",e*(1+t+t*t/2)]].map(([n,u])=>[n+" gol",100-Math.round(u*100)+"%",Math.round(u*100)+"%"]);
+  return `<div class="bar"><i style="width:${r[0]}%;background:var(--blue)"></i><i style="width:${r[1]}%;background:var(--draw)"></i><i style="width:${r[2]}%;background:var(--away)"></i></div>
+  <div class="pct"><span><b>${r[0]}%</b>1, ${h}</span><span><b>${r[1]}%</b>X, pari</span><span><b>${r[2]}%</b>2, ${a}</span></div>`
+  +tabella([["","Over","Under"],...ou])+`<p>Gol attesi: ${h} ${lh.toFixed(1)}, ${a} ${la.toFixed(1)}.</p>`;
 }
 function draw(){
   if(!sel){
-    app.innerHTML="<p>Scegli una partita del prossimo turno.</p>"+M.map((m,i)=>`<button class="match" data-m="${i}"><span>${m[0]}</span><span>${m[1]}</span></button>`).join("");
+    app.innerHTML="<p>Prossime partite</p>"+prossime.map((m,i)=>`<button class="match" data-m="${i}"><span>${m.h}</span><small>${giorno(m.d)}</small><span>${m.a}</span></button>`).join("");
     return;
   }
-  const [h,a]=sel,x=T[h],y=T[a];
+  const {h,a}=sel,x=stat(h),y=stat(a);
   let body;
   if(tab=="c"){
-    const rows=[[x[0],"Punti",y[0]],[x[1],"Gol fatti",y[1]],[x[2],"Gol subiti",y[2]],[x[4],"Ultime 5",y[4]],[C[h][0].toFixed(1),"Media angoli (casa | trasferta)",C[a][1].toFixed(1)],[C[h][2].toFixed(1),"Media cartellini",C[a][2].toFixed(1)],[media(h,1),"Media gol segnati 1° tempo",media(a,1)],[media(h,2),"Media gol segnati 2° tempo",media(a,2)]];
-    body="<table>"+rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join("")+"</table><p>V vinta, N pareggio, P persa. Risultati dal punto di vista della squadra.</p>"+ultime(h)+ultime(a)+diretti(h,a);
-  }else{
-    const {r,lh,la}=prob(h,a);
-    body=`<div class="bar"><i style="width:${r[0]}%;background:var(--blue)"></i><i style="width:${r[1]}%;background:var(--draw)"></i><i style="width:${r[2]}%;background:var(--away)"></i></div>
-    <div class="pct"><span><b>${r[0]}%</b>1, ${h}</span><span><b>${r[1]}%</b>X, pari</span><span><b>${r[2]}%</b>2, ${a}</span></div>
-    <table><tr><td></td><td>Over</td><td>Under</td></tr>${[1.5,2.5].map(s=>{const t=lh+la;let p=Math.exp(-t),u=p;for(let k=1;k<s;k++){p*=t/k;u+=p}const n=Math.round(u*100);return `<tr><td>${String(s).replace(".",",")} gol</td><td>${100-n}%</td><td>${n}%</td></tr>`}).join("")}</table>
-    <p>Gol attesi: ${h} ${lh.toFixed(1)}, ${a} ${la.toFixed(1)}. È una stima, non una certezza.</p>`;
-  }
+    const d=vecchie.concat(giocate).filter(m=>(m.h==h&&m.a==a)||(m.h==a&&m.a==h)).slice(-5).reverse();
+    body=tabella([[x.pt,"Punti",y.pt],[x.gf,"Gol fatti",y.gf],[x.gs,"Gol subiti",y.gs],
+      [num(x.t1,x.nt),"Media gol segnati 1° tempo",num(y.t1,y.nt)],[num(x.t2,x.nt),"Media gol segnati 2° tempo",num(y.t2,y.nt)]])
+      +ultime(h,x)+ultime(a,y)+"<h3>Scontri diretti</h3>"
+      +(d.length?tabella(d.map(m=>[giorno(m.d),`${m.h} ${m.fh}-${m.fa} ${m.a}`])):"<p>Nessuno nei dati disponibili.</p>");
+  }else body=previsione(h,a,x,y);
   app.innerHTML=`<button data-back>Torna alle partite</button><h2>${h} contro ${a}</h2><div class="tabs"><button data-t="c" aria-pressed="${tab=="c"}">Confronto</button><button data-t="p" aria-pressed="${tab=="p"}">Previsione</button></div>${body}`;
 }
 app.onclick=e=>{
   const b=e.target.closest("button");if(!b)return;
-  if(b.dataset.m){sel=M[b.dataset.m];tab="c"}else if(b.dataset.t)tab=b.dataset.t;else sel=null;
+  if(b.dataset.m){sel=prossime[b.dataset.m];tab="c"}else if(b.dataset.t)tab=b.dataset.t;else sel=null;
   draw();
 };
-draw();
+fetch(URL_DATI,{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
+  const ord=(p,q)=>p.d.localeCompare(q.d), fatta=m=>m.s=="FINISHED"&&m.fh!=null;
+  giocate=j.partite.filter(fatta).sort(ord);
+  vecchie=j.vecchie.sort(ord);
+  prossime=j.partite.filter(m=>["SCHEDULED","TIMED"].includes(m.s)).sort(ord).slice(0,10);
+  info.textContent="Dati aggiornati il "+new Date(j.aggiornato).toLocaleString("it-IT");
+  draw();
+}).catch(()=>info.textContent="Dati non disponibili, riprova più tardi.");
 </script>
 </body>
 </html>
